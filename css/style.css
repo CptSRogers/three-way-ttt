@@ -289,3 +289,48 @@ button.chip { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- Your turn ---- */
+.game[data-seat=red] { --me: var(--red); }
+.game[data-seat=yellow] { --me: var(--yellow); }
+.game[data-seat=teal] { --me: var(--teal); }
+.banner.mine {
+  background: var(--me, var(--yellow));
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+  font: 400 1.5rem/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  animation: nudge 1.4s ease-in-out infinite;
+}
+.game.my-turn .board-frame {
+  box-shadow: 0 8px 0 var(--cobalt-deep), 0 0 0 3px var(--ink), 0 0 0 9px var(--me, var(--yellow));
+  animation: halo 1.4s ease-in-out infinite;
+}
+@keyframes halo {
+  50% { box-shadow: 0 8px 0 var(--cobalt-deep), 0 0 0 3px var(--ink), 0 0 0 5px var(--me, var(--yellow)); }
+}
+@keyframes nudge { 50% { transform: scale(1.025); } }
+.turn-flash {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%) rotate(-4deg) scale(.6);
+  padding: .35em .6em;
+  font: 400 clamp(1.8rem, 10vw, 3.4rem)/1 var(--font-display);
+  text-transform: uppercase; white-space: nowrap;
+  color: var(--ink);
+  background: var(--me, var(--yellow));
+  border: 4px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 0 8px 0 var(--ink);
+  opacity: 0; pointer-events: none; z-index: 5;
+}
+.turn-flash.go { animation: flash 1.3s ease-out; }
+@keyframes flash {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(-4deg) scale(.6); }
+  14% { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(1.08); }
+  24%, 70% { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(-4deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-flash.go { animation: flash 1.3s ease-out !important; }
+}

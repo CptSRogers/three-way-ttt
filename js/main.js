@@ -23,6 +23,7 @@ let mode = 'piece';
 let turnKey = '';
 let cpuTimer = 0;
 let hostSeen = Date.now();
+let wasMyTurn = false;
 
 // ---- Derived facts ----------------------------------------------------------------
 
@@ -188,7 +189,7 @@ function bannerFor(g, seat) {
     if (st.wallsThisTurn > 0) return { text: 'Wall placed. Place your second wall or end your turn.', tone };
     if (m === 'wall') return { text: 'Tap an open cell to build a wall.', tone };
     if (m === 'zap') return { text: 'Tap any piece or wall to remove it. The cell freezes for two laps.', tone };
-    return { text: isLocal ? `${seatName(seat)}, your turn` : 'Your turn', tone };
+    return { text: isLocal ? `${seatName(seat)}, your turn` : 'Your turn', tone: `${tone} mine` };
   }
   if (turnSeat.type !== 'human') return { text: `${seatName(st.turn)} is thinking…`, tone };
   return { text: `Waiting for ${seatName(st.turn)}…`, tone };
@@ -242,6 +243,11 @@ function onChange() {
   const key = `${g.match.round}:${g.st.tick}:${g.phase}`;
   if (key !== turnKey) { turnKey = key; mode = 'piece'; }
   render();
+  // Make the arrival of a turn hard to miss when playing online.
+  const mine = !isLocal && activeSeat() >= 0;
+  if (mine && !wasMyTurn) UI.announceTurn();
+  wasMyTurn = mine;
+  document.title = mine ? 'Your turn! · Three-Way Tic Tac Toe' : 'Three-Way Tic Tac Toe';
   scheduleCpu();
 }
 

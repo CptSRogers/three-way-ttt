@@ -189,6 +189,33 @@ export function renderLobby(vm, on) {
 
 // ---- Game ---------------------------------------------------------------------
 
+// The moment a turn arrives: flash over the board, chime, buzz.
+let audio = null;
+export function announceTurn() {
+  if (G) {
+    G.flash.classList.remove('go');
+    void G.flash.offsetWidth; // restart the animation
+    G.flash.classList.add('go');
+  }
+  try { navigator.vibrate && navigator.vibrate([60, 50, 60]); } catch {}
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    const t = audio.currentTime;
+    [[660, 0], [880, 0.13]].forEach(([freq, at]) => {
+      const osc = audio.createOscillator(), gain = audio.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t + at);
+      gain.gain.exponentialRampToValueAtTime(0.25, t + at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.22);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t + at);
+      osc.stop(t + at + 0.25);
+    });
+  } catch {}
+}
+
 let G = null; // persistent game DOM, so the board can animate between updates
 
 function buildGame(on) {
@@ -206,6 +233,7 @@ function buildGame(on) {
 
   G = {
     cells, strikes, prev: null,
+    flash: h('div', { class: 'turn-flash', 'aria-hidden': 'true' }, 'Your turn'),
     head: h('header', { class: 'top' }),
     rack: h('ul', { class: 'rack' }),
     banner: h('p', { class: 'banner', role: 'status', 'aria-live': 'polite' }),
@@ -218,7 +246,7 @@ function buildGame(on) {
   G.root = h('div', { class: 'game' },
     G.head,
     h('div', { class: 'side' }, G.rack, G.actions, G.settings, G.foot),
-    h('div', { class: 'main' }, G.banner, h('div', { class: 'board-frame' }, h('div', { class: 'board-inner' }, board, strikes))),
+    h('div', { class: 'main' }, G.banner, h('div', { class: 'board-frame' }, h('div', { class: 'board-inner' }, board, strikes, G.flash))),
   );
 }
 
@@ -305,6 +333,7 @@ export function renderGame(vm, on) {
   G.prev = st.grid.slice();
   G.root.dataset.mode = seat >= 0 ? vm.mode : 'idle';
   G.root.dataset.seat = seat >= 0 ? COLOR_KEYS[seat] : '';
+  G.root.classList.toggle('my-turn', seat >= 0);
 
   // Strike-through lines, drawn centre to centre in the owner's colour.
   const ns = 'http://www.w3.org/2000/svg';
