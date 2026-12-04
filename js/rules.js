@@ -8,7 +8,9 @@ export const WALL = 3;
 export const FREEZE = 6; // ticks: 2 laps of 3 turns
 export const WALLS_PER_ROUND = 2;
 export const ZAPS_PER_ROUND = 1;
-export const TURN_SECONDS = 10; // a player who runs out of time is skipped
+export const TURN_SECONDS = 10; // default; a player who runs out of time is skipped
+export const TURN_OPTIONS = [0, 5, 10, 15, 20, 30, 60]; // 0 = no timer
+export const turnSeconds = (g) => (TURN_OPTIONS.includes(g.turnSeconds) ? g.turnSeconds : TURN_SECONDS);
 export const DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
 
 // Every window of 3 cells in a line, and the windows through each cell.
@@ -327,7 +329,7 @@ export function replay(starter, log, seed) {
 
 export const newMatch = () => ({ wins: Array(PLAYERS).fill(0), ties: 0, starter: 0, round: 1 });
 
-export const newGame = () => ({ seq: 0, phase: 'lobby', match: newMatch(), st: newRound(0), log: [] });
+export const newGame = () => ({ seq: 0, phase: 'lobby', turnSeconds: TURN_SECONDS, match: newMatch(), st: newRound(0), log: [] });
 
 function record(match, st, sign) {
   const { winner } = outcome(st);
@@ -341,6 +343,10 @@ const undoable = (e, seat) => e.seat === seat && e.kind !== 'skip';
 
 export function validateGame(g, seat, a) {
   if (a.kind === 'start') return g.phase === 'lobby' ? null : 'The game has already started.';
+  if (a.kind === 'setTimer') {
+    if (!TURN_OPTIONS.includes(a.seconds)) return 'Pick one of the listed times.';
+    return g.phase === 'lobby' || g.st.over ? null : 'The turn timer can only be changed between rounds.';
+  }
   if (g.phase !== 'playing') return 'The game has not started yet.';
   if (a.kind === 'newRound' || a.kind === 'resetMatch') return null;
   if (a.kind === 'undo') return g.log.some((e) => undoable(e, seat)) ? null : 'Nothing to take back.';
@@ -354,6 +360,8 @@ export function reduceGame(g, seat, a) {
   if (err) throw new Error(err);
   const match = { ...g.match, wins: g.match.wins.slice() };
   switch (a.kind) {
+    case 'setTimer':
+      return { ...g, turnSeconds: a.seconds };
     case 'start':
       return { ...g, phase: 'playing', match, st: newRound(match.starter, a.seed), log: [] };
     case 'newRound':

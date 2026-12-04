@@ -118,6 +118,7 @@ const handlers = {
     if (room.seats.every(Boolean)) act(-1, { kind: 'start', seed: newSeed() });
   },
   share,
+  setTimer(seconds) { if (isHost()) act(-1, { kind: 'setTimer', seconds }); },
   claim(s) {
     if (room.seats[s] || mySeats().length) return;
     room.setSeat(s, { uid, name: myName(), type: 'human' });
@@ -183,9 +184,10 @@ function scheduleCpu() {
 function tickTimer() {
   const g = room && room.game;
   const seat = g && g.phase === 'playing' && !g.st.over ? room.seats[g.st.turn] : null;
-  if (!seat || seat.type !== 'human') return UI.setTimer(null);
+  const total = g ? R.turnSeconds(g) : 0;
+  if (!seat || seat.type !== 'human' || !total) return UI.setTimer(null);
   const left = (deadline - Date.now()) / 1000;
-  UI.setTimer(left, R.TURN_SECONDS, UI.COLOR_KEYS[g.st.turn]);
+  UI.setTimer(left, total, UI.COLOR_KEYS[g.st.turn]);
   if (skipSent === g.seq) return;
   const mine = mySeats().includes(g.st.turn);
   if ((mine && left <= 0) || (!mine && left <= -2.5 && iAmCpuRunner())) {
@@ -265,7 +267,7 @@ function onChange() {
   saveRoom();
   const g = room.game;
   const key = `${g.match.round}:${g.st.tick}:${g.phase}`;
-  if (key !== turnKey) { turnKey = key; mode = 'piece'; deadline = Date.now() + R.TURN_SECONDS * 1000; }
+  if (key !== turnKey) { turnKey = key; mode = 'piece'; deadline = Date.now() + R.turnSeconds(g) * 1000; }
   render();
   // Announce a board event once, but not one that was already there on arrival.
   const last = g.st.last;

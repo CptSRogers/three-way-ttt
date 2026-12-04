@@ -268,6 +268,22 @@ export const cases = [
     eq(base.grid, board([[4, 4, 0], [4, 5, 1], [2, 2, 3]]).grid);
   }],
 
+  ['the turn timer can be changed in the lobby and between rounds only', () => {
+    let g = R.newGame();
+    eq(R.turnSeconds(g), 10);
+    g = R.reduceGame(g, -1, { kind: 'setTimer', seconds: 30 });
+    eq(R.turnSeconds(g), 30);
+    ok(R.validateGame(g, -1, { kind: 'setTimer', seconds: 7 }), 'only listed times');
+    g = R.reduceGame(g, -1, { kind: 'start' });
+    ok(R.validateGame(g, -1, { kind: 'setTimer', seconds: 0 }), 'not mid-round');
+    g = { ...g, st: { ...g.st, over: true } };
+    g = R.reduceGame(g, -1, { kind: 'setTimer', seconds: 0 });
+    eq(R.turnSeconds(g), 0);
+    g = R.reduceGame(g, -1, { kind: 'newRound' });
+    eq(R.turnSeconds(g), 0, 'kept for the next round:');
+    eq(R.turnSeconds({}), 10, 'older rooms default to 10:');
+  }],
+
   ['gainAt is the points a piece would add', () => {
     const s = board([[4, 3, 0], [4, 5, 0], [3, 4, 0], [5, 4, 0]]);
     eq(gainAt(s.grid, at(4, 4), 0), 6);

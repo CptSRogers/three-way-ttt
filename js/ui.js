@@ -1,6 +1,6 @@
 // Rendering. Takes plain view models and handler callbacks; knows nothing about the network.
 
-import { N, CELLS, EMPTY, WALL, isFrozen, lapsLeft } from './rules.js';
+import { N, CELLS, EMPTY, WALL, TURN_OPTIONS, turnSeconds, isFrozen, lapsLeft } from './rules.js';
 
 export const COLOR_KEYS = ['red', 'yellow', 'teal'];
 export const COLOR_NAMES = ['Red', 'Yellow', 'Teal'];
@@ -87,7 +87,7 @@ export function renderLanding({ name, error }, on) {
   });
   mount('landing', h('div', { class: 'panel landing' },
     title(),
-    h('p', { class: 'lede' }, 'Three players, one 9×9 board. Three in a row scores 3, and every piece longer adds 1. Walls block, removes freeze, and the board throws in a few surprises. You get 10 seconds a turn.'),
+    h('p', { class: 'lede' }, 'Three players, one 9×9 board. Three in a row scores 3, and every piece longer adds 1. Walls block, removes freeze, and the board throws in a few surprises. Turns are on a clock.'),
     error && h('p', { class: 'error', role: 'alert' }, error),
     h('label', { class: 'field', for: 'name' }, 'Your name', nameInput),
     h('button', { class: 'btn primary', type: 'button', onclick: () => on.create(nameInput.value) }, 'Create room'),
@@ -162,6 +162,23 @@ function seatCard(vm, s, on) {
   );
 }
 
+const timerLabel = (n) => (n ? `${n} seconds` : 'No timer');
+
+// The host picks the turn timer in the lobby or between rounds.
+function timerControl(vm, on) {
+  const g = vm.game;
+  const now = turnSeconds(g);
+  if (!vm.isHost) return h('p', { class: 'hint' }, `Turn timer: ${timerLabel(now).toLowerCase()}`);
+  const open = g.phase === 'lobby' || g.st.over;
+  const sel = h('select', {
+    id: 'turn-timer', disabled: !open,
+    onchange: (e) => { const v = Number(e.target.value); e.target.blur(); on.setTimer(v); },
+  }, TURN_OPTIONS.map((n) => h('option', { value: String(n) }, timerLabel(n))));
+  sel.value = String(now);
+  return h('label', { class: 'field timer-field', for: 'turn-timer' },
+    open ? 'Turn timer' : 'Turn timer (change it between rounds)', sel);
+}
+
 function shareBox(vm, on) {
   if (vm.local) return null;
   return h('div', { class: 'share' },
@@ -180,6 +197,7 @@ export function renderLobby(vm, on) {
     shareBox(vm, on),
     !vm.connected && h('p', { class: 'error' }, 'Reconnecting…'),
     h('ul', { class: 'seats' }, [0, 1, 2].map((s) => seatCard(vm, s, on))),
+    timerControl(vm, on),
     vm.isHost
       ? h('button', { class: 'btn primary', type: 'button', disabled: !full, onclick: on.start }, 'Start game')
       : h('p', { class: 'hint' }, vm.mySeats.length ? 'Waiting for the host to start…' : 'You are watching. Take an open seat to play.'),
@@ -419,6 +437,7 @@ export function renderGame(vm, on) {
   if (vm.isHost && !G.settingsBody.contains(document.activeElement)) {
     G.settingsBody.replaceChildren(
       h('ul', { class: 'seats compact' }, [0, 1, 2].map((s) => seatCard(vm, s, on))),
+      timerControl(vm, on),
       h('div', { class: 'settings-buttons' },
         !st.over && h('button', { class: 'btn small', type: 'button', onclick: on.newRound }, 'Abandon round'),
         h('button', { class: 'btn small danger', type: 'button', onclick: on.resetMatch }, 'Reset match'),
