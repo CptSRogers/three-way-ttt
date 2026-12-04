@@ -87,7 +87,7 @@ export function renderLanding({ name, error }, on) {
   });
   mount('landing', h('div', { class: 'panel landing' },
     title(),
-    h('p', { class: 'lede' }, 'Three players, one 9×9 board. Every three in a row scores a point. Walls block, removes freeze.'),
+    h('p', { class: 'lede' }, 'Three players, one 9×9 board. Three in a row scores 3, and every piece longer adds 1. Walls block, removes freeze. You get 10 seconds a turn.'),
     error && h('p', { class: 'error', role: 'alert' }, error),
     h('label', { class: 'field', for: 'name' }, 'Your name', nameInput),
     h('button', { class: 'btn primary', type: 'button', onclick: () => on.create(nameInput.value) }, 'Create room'),
@@ -189,6 +189,17 @@ export function renderLobby(vm, on) {
 
 // ---- Game ---------------------------------------------------------------------
 
+// Turn countdown. `left` is seconds remaining, or null to hide it.
+export function setTimer(left, total, colorKey) {
+  if (!G) return;
+  G.timer.hidden = left == null;
+  if (left == null) return;
+  const secs = Math.max(0, Math.ceil(left));
+  G.timer.className = `timer ${colorKey} ${secs <= 3 ? 'low' : ''}`;
+  G.timer.firstChild.style.transform = `scaleX(${Math.max(0, Math.min(1, left / total))})`;
+  G.timer.lastChild.textContent = secs;
+}
+
 // The moment a turn arrives: flash over the board, chime, buzz.
 let audio = null;
 export function announceTurn() {
@@ -237,6 +248,7 @@ function buildGame(on) {
     head: h('header', { class: 'top' }),
     rack: h('ul', { class: 'rack' }),
     banner: h('p', { class: 'banner', role: 'status', 'aria-live': 'polite' }),
+    timer: h('div', { class: 'timer', hidden: true, 'aria-hidden': 'true' }, h('i'), h('span')),
     actions: h('div', { class: 'actions' }),
     settings: h('details', { class: 'settings' }),
     settingsBody: h('div', { class: 'settings-body' }),
@@ -246,7 +258,7 @@ function buildGame(on) {
   G.root = h('div', { class: 'game' },
     G.head,
     h('div', { class: 'side' }, G.rack, G.actions, G.settings, G.foot),
-    h('div', { class: 'main' }, G.banner, h('div', { class: 'board-frame' }, h('div', { class: 'board-inner' }, board, strikes, G.flash))),
+    h('div', { class: 'main' }, G.banner, G.timer, h('div', { class: 'board-frame' }, h('div', { class: 'board-inner' }, board, strikes, G.flash))),
   );
 }
 
@@ -306,8 +318,6 @@ export function renderGame(vm, on) {
   G.banner.textContent = vm.banner;
 
   // Board
-  const scored = new Set();
-  for (const l of vm.lines) { scored.add(l.a); scored.add(l.c); scored.add((l.a + l.c) / 2); }
   for (let i = 0; i < CELLS; i++) {
     const cell = G.cells[i];
     const v = st.grid[i];
@@ -326,7 +336,6 @@ export function renderGame(vm, on) {
       cell.setAttribute('aria-label', `Row ${r}, column ${c}, ${what}`);
     }
     cell.classList.toggle('frozen', frozen);
-    cell.classList.toggle('scored', scored.has(i));
     const target = seat >= 0 && (vm.mode === 'zap' ? v !== EMPTY : v === EMPTY && !frozen);
     cell.classList.toggle('target', target);
   }

@@ -8,6 +8,8 @@ export const WALL = 3;
 export const FREEZE = 6; // ticks: 2 laps of 3 turns
 export const WALLS_PER_ROUND = 2;
 export const ZAPS_PER_ROUND = 1;
+export const TURN_SECONDS = 10; // a player who runs out of time is skipped
+export const DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
 
 // Every window of 3 cells in a line, and the windows through each cell.
 export const WINDOWS = [];
@@ -47,15 +49,25 @@ export function openCells(s) {
   return out;
 }
 
-// Score is always recomputed from the whole board.
+// Score is always recomputed from the whole board. A line of 3 or more of one
+// player's pieces is worth its length: 3 in a row = 3, 4 = 4, and so on.
 export function countBoard(grid) {
   const scores = Array(PLAYERS).fill(0);
   const lines = [];
-  for (const [a, b, c] of WINDOWS) {
-    const v = grid[a];
-    if (v >= 0 && v < PLAYERS && grid[b] === v && grid[c] === v) {
-      scores[v]++;
-      lines.push({ p: v, a, c });
+  const inside = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const v = grid[r * N + c];
+      if (v < 0 || v >= PLAYERS) continue;
+      for (const [dr, dc] of DIRS) {
+        if (inside(r - dr, c - dc) && grid[(r - dr) * N + c - dc] === v) continue; // not the start of a line
+        let len = 1, er = r, ec = c;
+        while (inside(er + dr, ec + dc) && grid[(er + dr) * N + ec + dc] === v) { er += dr; ec += dc; len++; }
+        if (len >= 3) {
+          scores[v] += len;
+          lines.push({ p: v, a: r * N + c, c: er * N + ec, len });
+        }
+      }
     }
   }
   return { scores, lines };
@@ -89,6 +101,8 @@ export function validate(s, seat, a) {
       return null;
     case 'endTurn':
       if (s.wallsThisTurn === 0) return 'You can only end the turn after placing a wall.';
+      return null;
+    case 'skip': // out of time
       return null;
     case 'zap':
       if (!cellOk) return 'Pick a cell.';
@@ -125,6 +139,7 @@ export function apply(s, seat, a) {
       if (n.walls[seat] === 0 || openCells(n).length === 0) pass(n);
       break;
     case 'endTurn':
+    case 'skip':
       pass(n);
       break;
     case 'zap':
@@ -155,13 +170,15 @@ function record(match, st, sign) {
   else match.wins[winner] += sign;
 }
 
-const PLAY_KINDS = ['piece', 'wall', 'endTurn', 'zap'];
+const PLAY_KINDS = ['piece', 'wall', 'endTurn', 'zap', 'skip'];
+// Being skipped is not something a player can take back.
+const undoable = (e, seat) => e.seat === seat && e.kind !== 'skip';
 
 export function validateGame(g, seat, a) {
   if (a.kind === 'start') return g.phase === 'lobby' ? null : 'The game has already started.';
   if (g.phase !== 'playing') return 'The game has not started yet.';
   if (a.kind === 'newRound' || a.kind === 'resetMatch') return null;
-  if (a.kind === 'undo') return g.log.some((e) => e.seat === seat) ? null : 'Nothing to take back.';
+  if (a.kind === 'undo') return g.log.some((e) => undoable(e, seat)) ? null : 'Nothing to take back.';
   if (PLAY_KINDS.includes(a.kind)) return validate(g.st, seat, a);
   return 'Unknown action.';
 }
@@ -184,7 +201,7 @@ export function reduceGame(g, seat, a) {
     case 'undo': {
       // Pops back to, and including, this seat's most recent action.
       const log = g.log.slice();
-      while (log.length && log.pop().seat !== seat);
+      while (log.length && !undoable(log.pop(), seat));
       if (g.st.over) record(match, g.st, -1);
       return { ...g, match, st: replay(match.starter, log), log };
     }
@@ -192,7 +209,7 @@ export function reduceGame(g, seat, a) {
       const st = apply(g.st, seat, a);
       if (st.over) record(match, st, +1);
       const entry = { seat, kind: a.kind };
-      if (a.kind !== 'endTurn') entry.i = a.i;
+      if (a.kind !== 'endTurn' && a.kind !== 'skip') entry.i = a.i;
       return { ...g, match, st, log: [...g.log, entry] };
     }
   }

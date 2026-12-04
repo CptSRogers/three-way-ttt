@@ -24,6 +24,8 @@ let turnKey = '';
 let cpuTimer = 0;
 let hostSeen = Date.now();
 let wasMyTurn = false;
+let deadline = 0; // when the current turn runs out, by this device's clock
+let skipSent = -1;
 
 // ---- Derived facts ----------------------------------------------------------------
 
@@ -43,7 +45,7 @@ function undoSeat() {
   if (!g || g.phase !== 'playing') return -1;
   const mine = mySeats();
   let idx = -1;
-  for (let k = g.log.length - 1; k >= 0; k--) if (mine.includes(g.log[k].seat)) { idx = k; break; }
+  for (let k = g.log.length - 1; k >= 0; k--) if (mine.includes(g.log[k].seat) && g.log[k].kind !== 'skip') { idx = k; break; }
   if (idx < 0) return -1;
   const humans = room.seats.filter((s) => s && s.type === 'human').length;
   // With other people in the game, only the very last action can be taken back.
@@ -171,6 +173,26 @@ function scheduleCpu() {
   }, 450 + Math.random() * 250);
 }
 
+// ---- Turn timer -----------------------------------------------------------------------
+
+// Each device counts 10 s from when it saw the turn begin. The player on turn
+// skips themselves at zero; if they are gone, whoever runs the computer seats
+// skips them a moment later.
+function tickTimer() {
+  const g = room && room.game;
+  const seat = g && g.phase === 'playing' && !g.st.over ? room.seats[g.st.turn] : null;
+  if (!seat || seat.type !== 'human') return UI.setTimer(null);
+  const left = (deadline - Date.now()) / 1000;
+  UI.setTimer(left, R.TURN_SECONDS, UI.COLOR_KEYS[g.st.turn]);
+  if (skipSent === g.seq) return;
+  const mine = mySeats().includes(g.st.turn);
+  if ((mine && left <= 0) || (!mine && left <= -2.5 && iAmCpuRunner())) {
+    skipSent = g.seq;
+    if (mine) UI.toast('Out of time. Your turn was skipped.');
+    act(g.st.turn, { kind: 'skip' });
+  }
+}
+
 // ---- Render ---------------------------------------------------------------------------
 
 function bannerFor(g, seat) {
@@ -241,8 +263,9 @@ function onChange() {
   saveRoom();
   const g = room.game;
   const key = `${g.match.round}:${g.st.tick}:${g.phase}`;
-  if (key !== turnKey) { turnKey = key; mode = 'piece'; }
+  if (key !== turnKey) { turnKey = key; mode = 'piece'; deadline = Date.now() + R.TURN_SECONDS * 1000; }
   render();
+  tickTimer();
   // Make the arrival of a turn hard to miss when playing online.
   const mine = !isLocal && activeSeat() >= 0;
   if (mine && !wasMyTurn) UI.announceTurn();
@@ -276,6 +299,7 @@ function adopt(r) {
   // A page restored from the back/forward cache has a closed connection.
   addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
   setInterval(scheduleCpu, 3000);
+  setInterval(tickTimer, 200);
   onChange();
 }
 
@@ -337,6 +361,7 @@ function startLocal() {
   r.seats = [0, 1, 2].map((s) => ({ uid, name: UI.COLOR_NAMES[s], type: 'human' }));
   r.game = R.newGame();
   room = r;
+  setInterval(tickTimer, 200);
   onChange();
 }
 

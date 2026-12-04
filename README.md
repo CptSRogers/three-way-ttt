@@ -18,8 +18,9 @@ seat (on the same browser).
 
 ## Rules
 
-- Every three of your pieces in a row (across, down or diagonal) is a point.
-  Overlaps count, so four in a row is 2 points and five is 3.
+- A line of three of your pieces (across, down or diagonal) scores 3. Each
+  piece longer adds 1, with no cap: four in a row is 4, five is 5, and so on.
+- You have 10 seconds a turn. Run out and your turn is skipped.
 - On your turn do one thing:
   - **Piece**: place a piece on an open cell.
   - **Wall** (2 per round): block a cell. After the first wall you may place the

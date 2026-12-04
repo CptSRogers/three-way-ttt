@@ -44,16 +44,20 @@ function playOut(seed, levels) {
 export const cases = [
   ['there are 224 windows of three', () => eq(R.WINDOWS.length, 224)],
 
-  ['three in a row scores 1, four scores 2, five scores 3', () => {
-    eq(R.countBoard(board([[0, 0, 0], [0, 1, 0], [0, 2, 0]]).grid).scores, [1, 0, 0]);
-    eq(R.countBoard(board([[0, 0, 1], [0, 1, 1], [0, 2, 1], [0, 3, 1]]).grid).scores, [0, 2, 0]);
-    eq(R.countBoard(board([[4, 2, 2], [4, 3, 2], [4, 4, 2], [4, 5, 2], [4, 6, 2]]).grid).scores, [0, 0, 3]);
+  ['a line scores its length: 3, 4, 5, with no cap', () => {
+    eq(R.countBoard(board([[0, 0, 0], [0, 1, 0], [0, 2, 0]]).grid).scores, [3, 0, 0]);
+    eq(R.countBoard(board([[0, 0, 1], [0, 1, 1], [0, 2, 1], [0, 3, 1]]).grid).scores, [0, 4, 0]);
+    eq(R.countBoard(board([[4, 2, 2], [4, 3, 2], [4, 4, 2], [4, 5, 2], [4, 6, 2]]).grid).scores, [0, 0, 5]);
+    eq(R.countBoard(board([0, 1, 2, 3, 4, 5, 6, 7, 8].map((c) => [8, c, 0])).grid).scores, [9, 0, 0]);
+    // Two in a row is nothing; crossing lines both count.
+    eq(R.countBoard(board([[0, 0, 0], [0, 1, 0]]).grid).scores, [0, 0, 0]);
+    eq(R.countBoard(board([[4, 3, 0], [4, 4, 0], [4, 5, 0], [3, 4, 0], [5, 4, 0]]).grid).scores, [6, 0, 0]);
   }],
 
   ['verticals, both diagonals and board edges score', () => {
-    eq(R.countBoard(board([[6, 8, 0], [7, 8, 0], [8, 8, 0]]).grid).scores, [1, 0, 0]);
-    eq(R.countBoard(board([[0, 0, 1], [1, 1, 1], [2, 2, 1]]).grid).scores, [0, 1, 0]);
-    eq(R.countBoard(board([[0, 8, 2], [1, 7, 2], [2, 6, 2]]).grid).scores, [0, 0, 1]);
+    eq(R.countBoard(board([[6, 8, 0], [7, 8, 0], [8, 8, 0]]).grid).scores, [3, 0, 0]);
+    eq(R.countBoard(board([[0, 0, 1], [1, 1, 1], [2, 2, 1]]).grid).scores, [0, 3, 0]);
+    eq(R.countBoard(board([[0, 8, 2], [1, 7, 2], [2, 6, 2]]).grid).scores, [0, 0, 3]);
     // No wrap-around across the edge.
     eq(R.countBoard(board([[0, 7, 0], [0, 8, 0], [1, 0, 0]]).grid).scores, [0, 0, 0]);
   }],
@@ -61,8 +65,8 @@ export const cases = [
   ['walls and mixed lines do not score, and lines are reported', () => {
     const s = board([[0, 0, 3], [0, 1, 3], [0, 2, 3], [1, 0, 0], [1, 1, 1], [1, 2, 0], [2, 0, 2], [2, 1, 2], [2, 2, 2]]);
     const { scores, lines } = R.countBoard(s.grid);
-    eq(scores, [0, 0, 1]);
-    eq(lines, [{ p: 2, a: at(2, 0), c: at(2, 2) }]);
+    eq(scores, [0, 0, 3]);
+    eq(lines, [{ p: 2, a: at(2, 0), c: at(2, 2), len: 3 }]);
   }],
 
   ['placing a piece passes the turn and ticks', () => {
@@ -113,7 +117,7 @@ export const cases = [
 
   ['removing a piece breaks its line', () => {
     let s = board([[0, 0, 0], [0, 1, 0], [0, 2, 0]]);
-    eq(R.countBoard(s.grid).scores[0], 1);
+    eq(R.countBoard(s.grid).scores[0], 3);
     s = R.apply(s, 0, { kind: 'zap', i: at(0, 1) });
     eq(R.countBoard(s.grid).scores[0], 0);
   }],
@@ -173,10 +177,26 @@ export const cases = [
     ok(R.validateGame(w, 0, { kind: 'undo' }), 'nothing left to take back');
   }],
 
-  ['gainAt counts every window a piece would complete', () => {
+  ['a timed-out player is skipped, and a skip cannot be taken back', () => {
+    let g = R.reduceGame(R.newGame(), -1, { kind: 'start' });
+    g = R.reduceGame(g, 0, { kind: 'skip' });
+    eq([g.st.turn, g.st.tick, g.log], [1, 1, [{ seat: 0, kind: 'skip' }]]);
+    ok(R.validateGame(g, 0, { kind: 'undo' }), 'a skip is not undoable');
+    ok(R.validateGame(g, 2, { kind: 'skip' }), 'only the seat on turn can be skipped');
+    // Timing out after a wall just ends the turn.
+    g = R.reduceGame(g, 1, { kind: 'wall', i: 5 });
+    g = R.reduceGame(g, 1, { kind: 'skip' });
+    eq([g.st.turn, g.st.walls[1], g.st.grid[5]], [2, 1, R.WALL]);
+    eq(R.replay(g.match.starter, g.log), g.st);
+  }],
+
+  ['gainAt is the points a piece would add', () => {
     const s = board([[4, 3, 0], [4, 5, 0], [3, 4, 0], [5, 4, 0]]);
-    eq(gainAt(s.grid, at(4, 4), 0), 2);
+    eq(gainAt(s.grid, at(4, 4), 0), 6);
     eq(gainAt(s.grid, at(4, 4), 1), 0);
+    // Extending a line of 3 to 4 is worth 1 more; joining 3 and 1 into 5 is worth 2 more.
+    eq(gainAt(board([[0, 0, 0], [0, 1, 0], [0, 2, 0]]).grid, at(0, 3), 0), 1);
+    eq(gainAt(board([[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 4, 0]]).grid, at(0, 3), 0), 2);
   }],
 
   ['hard computer takes a point when one is on offer', () => {
@@ -186,7 +206,7 @@ export const cases = [
     ok(a.i === at(2, 1) || a.i === at(2, 4), 'should complete the line');
   }],
 
-  ['hard computer removes a piece that holds up several rival lines', () => {
+  ['hard computer removes the piece that costs a rival the most', () => {
     const s = board([[4, 2, 1], [4, 3, 1], [4, 4, 1], [4, 5, 1], [4, 6, 1], [3, 4, 1], [5, 4, 1]]);
     const a = aiAction(s, 0, 'hard', rng(2));
     eq(a, { kind: 'zap', i: at(4, 4) });

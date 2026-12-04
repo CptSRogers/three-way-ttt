@@ -283,7 +283,7 @@ button.chip { cursor: pointer; }
     grid-template-areas: "top top" "main side";
     column-gap: 24px;
   }
-  .main { max-width: min(100%, calc(100vh - 190px)); min-width: 420px; justify-self: end; width: 100%; }
+  .main { max-width: min(100%, calc(100vh - 240px)); min-width: 420px; justify-self: end; width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -334,3 +334,29 @@ button.chip { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .turn-flash.go { animation: flash 1.3s ease-out !important; }
 }
+
+/* ---- Turn timer ---- */
+.timer {
+  position: relative;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--cobalt-deep);
+  border: 2px solid var(--ink);
+  overflow: hidden;
+}
+.timer[hidden] { display: none; }
+.timer i {
+  position: absolute; inset: 0;
+  background: currentColor;
+  transform-origin: left center;
+  transition: transform .2s linear;
+}
+.timer span {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  font: 400 .85rem/1 var(--font-display);
+  color: var(--cream);
+  text-shadow: 0 1px 0 var(--ink), 0 -1px 0 var(--ink), 1px 0 0 var(--ink), -1px 0 0 var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.timer.low { animation: nudge .5s ease-in-out infinite; border-color: var(--red); }
