@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Three-Way Tic Tac Toe tests</title>
+<style>body{font:14px/1.5 monospace;padding:16px}.fail{color:#c00}.pass{color:#080}</style>
+</head>
+<body>
+<h1>Engine tests</h1>
+<pre id="out"></pre>
+<script src="../js/vendor/mqtt.min.js"></script>
+<script type="module">
+// Runs the engine cases, then a live two-client sync check against the broker.
+import { cases } from './cases.js';
+import { MqttRoom, randomCode } from '../js/net.js';
+import * as R from '../js/rules.js';
+
+const out = document.getElementById('out');
+const lines = [];
+const say = (ok, name, err) => {
+  lines.push(`${ok ? 'PASS' : 'FAIL'} ${name}${err ? ' :: ' + err : ''}`);
+  out.textContent = lines.join('\n');
+};
+for (const [name, fn] of cases) {
+  try { fn(); say(true, name); } catch (e) { say(false, name, e.message); }
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+try {
+  const code = randomCode() ;
+  const a = new MqttRoom(code, 'test-a', () => {});
+  await a.connect();
+  a.setMeta({ hostUid: 'test-a', createdAt: Date.now() });
+  a.setSeat(0, { uid: 'test-a', name: 'A', type: 'human' });
+  a.commit(R.newGame());
+  a.commit(R.reduceGame(a.game, -1, { kind: 'start' }));
+  a.commit(R.reduceGame(a.game, 0, { kind: 'piece', i: 40 }));
+  await wait(1200);
+  // A late joiner gets the whole room from retained messages.
+  const b = new MqttRoom(code, 'test-b', () => {});
+  await b.connect();
+  say(!!b.meta && b.meta.hostUid === 'test-a', 'net: late joiner receives room meta');
+  say(!!b.game && b.game.seq === a.game.seq && b.game.st.grid[40] === 0, 'net: late joiner receives the current game');
+  say(!!b.seats[0] && b.seats[0].name === 'A', 'net: late joiner receives seats');
+  say(b.isHere('test-a') && !b.isHere('nobody'), 'net: presence of the other client');
+  b.commit(R.reduceGame(b.game, 1, { kind: 'piece', i: 41 }));
+  await wait(1200);
+  say(a.game.st.grid[41] === 1 && a.game.seq === b.game.seq, 'net: live move reaches the other client');
+  say(a.isHere('test-b'), 'net: host sees the joiner');
+  b.close();
+  await wait(1200);
+  say(!a.isHere('test-b'), 'net: presence clears when a client leaves');
+  // Clean up the retained test room.
+  for (const k of ['meta', 'game', 'seats/0']) a._publish(k, null);
+  await wait(500);
+  a.close();
+} catch (e) {
+  say(false, 'net: live sync', e.message);
+}
+lines.push('DONE');
+out.textContent = lines.join('\n');
+fetch('/report', { method: 'POST', body: lines.join('\n') }).catch(() => {});
+</script>
+</body>
+</html>
