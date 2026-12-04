@@ -26,7 +26,7 @@ seat (on the same browser).
   trapezoid, triangle or cross in the lobby or between rounds. Lines stop at the
   edge of the shape. Smaller boards mean shorter rounds, and the event window
   shrinks to match.
-- **Board events:** 2 to 4 times a round, somewhere between turns 18 and 50,
+- **Board events:** 4 to 6 times a round, somewhere between turns 18 and 50,
   the board does something by itself. It happens between turns, so nobody loses one.
 
   | Event | What happens |

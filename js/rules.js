@@ -170,11 +170,11 @@ function rng(seed) {
   };
 }
 
-// 2 to 4 events, each on its own turn between 18 and 50. Smaller boards have
+// 4 to 6 events, each on its own turn between 18 and 50. Smaller boards have
 // shorter rounds, so the window shrinks in proportion to the number of cells.
 export function scheduleEvents(seed, cells = CELLS) {
   const r = rng(seed);
-  const count = 2 + Math.floor(r() * 3);
+  const count = 4 + Math.floor(r() * 3);
   const first = Math.round((EVENT_FIRST_TURN * cells) / CELLS), last = Math.round((EVENT_LAST_TURN * cells) / CELLS);
   const span = last - first + 1;
   const ticks = new Set();

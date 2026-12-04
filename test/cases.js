@@ -191,12 +191,13 @@ export const cases = [
     eq(R.replay(g.match.starter, g.log), g.st);
   }],
 
-  ['a round gets 2 to 4 board events between turns 18 and 50; none without a seed', () => {
+  ['a round gets 4 to 6 board events between turns 18 and 50; none without a seed', () => {
     eq(R.newRound(0).events, []);
     const kinds = new Set();
     for (let seed = 1; seed <= 400; seed++) {
       const ev = R.scheduleEvents(seed);
-      ok(ev.length >= 2 && ev.length <= 4, `seed ${seed}: ${ev.length} events`);
+      ok(ev.length >= 4 && ev.length <= 6, `seed ${seed}: ${ev.length} events`);
+      for (const cells of [57, 51, 45, 41]) { const n = R.scheduleEvents(seed, cells).length; ok(n >= 4 && n <= 6, `seed ${seed}, ${cells} cells: ${n} events`); }
       ok(ev.every((e) => e.at >= 18 && e.at <= 50), `seed ${seed}: turn out of range`);
       ok(new Set(ev.map((e) => e.at)).size === ev.length, `seed ${seed}: two events on one turn`);
       ev.forEach((e) => kinds.add(e.kind));
