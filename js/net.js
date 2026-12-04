@@ -7,14 +7,18 @@
 //   room.setMeta(meta)     room.setSeat(i, seat | null)   room.commit(game)
 //   room.isHere(uid)       room.close()
 //
-// The default transport is MQTT over WebSocket on a free public broker. Each
-// piece of room state is a *retained* message, so the broker keeps the latest
-// copy: a refreshed tab or a late joiner gets the whole room back, and there is
-// no host whose leaving ends the game.
+// The default transport is MQTT over WebSocket on a free public broker.
+//
+// The broker is only trusted to relay live messages. A client that connects
+// says "hello" and anyone already in the room answers with the full state, so a
+// room lives as long as one person has it open. State is also published as
+// retained messages, which helps when the broker keeps them, but public brokers
+// often do not, so nothing depends on it. main.js keeps a copy in localStorage
+// for the case where everyone left and someone comes back.
 
 const BROKER_URL = 'wss://broker.emqx.io:8084/mqtt';
 const PREFIX = 'three-way-ttt/v1';
-const SETTLE_MS = 900; // time allowed for retained messages to arrive
+const JOIN_WAIT_MS = 3500; // how long to wait for someone in the room to answer
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no look-alikes
 
 const rand = () => Math.random().toString(36).slice(2, 10);
@@ -60,9 +64,14 @@ export class MqttRoom {
     this.presence = {};
     this.connected = false;
     this.client = null;
+    this.tag = rand(); // this connection, so two tabs of one player still sync
+    this.synced = false;
+    this._ready = null;
+    this._replyTimer = 0;
   }
 
-  connect() {
+  // Resolves once the room state has arrived, or after `maxWait` if nobody answers.
+  connect(maxWait = JOIN_WAIT_MS) {
     return new Promise((resolve, reject) => {
       if (!window.mqtt) return reject(new Error('The network library did not load.'));
       let settled = false;
@@ -83,12 +92,17 @@ export class MqttRoom {
         c.subscribe(`${this.base}/#`, { qos: 1 }, (err) => {
           if (err) return;
           c.publish(presenceTopic, '1', { qos: 1, retain: true });
+          // Ask whoever is here for the current state (also after a reconnect).
+          this.synced = false;
+          this._publish('hello', { from: this.tag }, false);
           this.connected = true;
           this.onStatus(true);
           if (!settled) {
             settled = true;
             clearTimeout(fail);
-            setTimeout(resolve, SETTLE_MS);
+            const timer = setTimeout(() => { this._ready = null; resolve(); }, maxWait);
+            this._ready = () => { clearTimeout(timer); this._ready = null; setTimeout(resolve, 200); };
+            this._checkReady();
           }
         });
       });
@@ -102,11 +116,41 @@ export class MqttRoom {
     });
   }
 
+  _checkReady() {
+    if (this._ready && this.meta && this.game) this._ready();
+  }
+
   _receive(topic, text) {
     const key = topic.slice(this.base.length + 1);
     let val = null;
     if (text) {
       try { val = JSON.parse(text); } catch { return; }
+    }
+    if (key === 'hello') {
+      // Someone arrived: tell them we are here, and hand them the room.
+      if (!val || val.from === this.tag) return;
+      this._publish(`presence/${this.uid}`, 1);
+      if (this.meta && this.game) {
+        clearTimeout(this._replyTimer);
+        this._replyTimer = setTimeout(() => {
+          this._publish('sync', { to: val.from, meta: this.meta, seats: this.seats, game: this.game }, false);
+        }, 40 + Math.random() * 360);
+      }
+      return;
+    }
+    if (key === 'sync') {
+      if (!val || !val.game || typeof val.game.seq !== 'number') return;
+      // Someone else answered first with a game at least as new as ours.
+      if (!newer(this.game || val.game, val.game)) clearTimeout(this._replyTimer);
+      if (!this.synced) {
+        this.synced = true;
+        if (val.meta) this.meta = val.meta;
+        if (Array.isArray(val.seats)) this.seats = [0, 1, 2].map((i) => val.seats[i] || null);
+      }
+      if (newer(val.game, this.game)) this.game = val.game;
+      this._checkReady();
+      this.onChange();
+      return;
     }
     if (key === 'meta') {
       this.meta = val;
@@ -135,12 +179,24 @@ export class MqttRoom {
     } else {
       return;
     }
+    this._checkReady();
     this.onChange();
   }
 
-  _publish(key, val) {
+  _publish(key, val, retain = true) {
     if (!this.client) return;
-    this.client.publish(`${this.base}/${key}`, val == null ? '' : JSON.stringify(val), { qos: 1, retain: true });
+    this.client.publish(`${this.base}/${key}`, val == null ? '' : JSON.stringify(val), { qos: 1, retain });
+  }
+
+  // Brings back a room from a saved copy when nobody else is in it.
+  restore(saved) {
+    this.meta = saved.meta;
+    this.seats = [0, 1, 2].map((i) => (saved.seats && saved.seats[i]) || null);
+    this.game = saved.game;
+    this.synced = true;
+    this._publish('meta', this.meta);
+    this.seats.forEach((seat, i) => this._publish(`seats/${i}`, seat));
+    this._publish('game', this.game);
   }
 
   isHere(uid) {
@@ -190,6 +246,7 @@ export class LocalRoom {
     this.connected = true;
   }
   connect() { return Promise.resolve(); }
+  restore() {}
   isHere() { return true; }
   setMeta(meta) { this.meta = meta; this.onChange(); }
   setSeat(i, seat) { this.seats[i] = seat; this.onChange(); }

@@ -218,8 +218,26 @@ function render() {
   }, handlers);
 }
 
+// A copy of the room on this device, used to bring it back if everyone left.
+function saveRoom() {
+  if (isLocal || !room.meta) return;
+  try {
+    store.set('twttt.room', JSON.stringify({ code: room.code, at: Date.now(), meta: room.meta, seats: room.seats, game: room.game }));
+  } catch {}
+}
+
+function savedRoom(code) {
+  try {
+    const s = JSON.parse(store.get('twttt.room'));
+    return s && s.code === code && s.meta && s.game && Date.now() - s.at < ROOM_TTL ? s : null;
+  } catch {
+    return null;
+  }
+}
+
 function onChange() {
   if (!room || !room.game) return;
+  saveRoom();
   const g = room.game;
   const key = `${g.match.round}:${g.st.tick}:${g.phase}`;
   if (key !== turnKey) { turnKey = key; mode = 'piece'; }
@@ -261,7 +279,7 @@ async function createRoom() {
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = randomCode();
       const r = new MqttRoom(code, uid, () => room === r && onChange(), () => room === r && render());
-      await r.connect();
+      await r.connect(1500);
       const taken = r.meta && r.meta.hostUid !== uid && Date.now() - r.meta.createdAt < ROOM_TTL;
       if (taken) { r.close(); continue; }
       history.replaceState(null, '', `?room=${code}`);
@@ -288,9 +306,13 @@ async function joinRoom(code) {
     return connectError();
   }
   if (!r.meta || !r.game) {
+    const saved = savedRoom(code);
+    if (saved) r.restore(saved);
+  }
+  if (!r.meta || !r.game) {
     r.close();
     return UI.renderMessage(
-      { heading: `No room called ${code}`, body: 'Check the code with whoever invited you, or start a room of your own.', action: 'Back to start' },
+      { heading: `Nobody is in room ${code}`, body: 'A room stays open while at least one player has it on screen. Check the code, ask your host to reopen their link, or start a room of your own.', action: 'Back to start' },
       { action: () => { location.search = ''; } },
     );
   }

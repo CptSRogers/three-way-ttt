@@ -36,7 +36,7 @@ try {
   a.commit(R.reduceGame(a.game, -1, { kind: 'start' }));
   a.commit(R.reduceGame(a.game, 0, { kind: 'piece', i: 40 }));
   await wait(1200);
-  // A late joiner gets the whole room from retained messages.
+  // A late joiner gets the whole room from the client already in it.
   const b = new MqttRoom(code, 'test-b', () => {});
   await b.connect();
   say(!!b.meta && b.meta.hostUid === 'test-a', 'net: late joiner receives room meta');
