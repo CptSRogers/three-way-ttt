@@ -29,9 +29,10 @@ function rng(seed) {
   };
 }
 
-function playOut(seed, levels) {
+function playOut(seed, levels, shape = 'square') {
   const rnd = rng(seed);
-  let g = R.reduceGame(R.newGame(), -1, { kind: 'start', seed: seed * 7919 });
+  let g = R.reduceGame(R.newGame(), -1, { kind: 'setShape', shape });
+  g = R.reduceGame(g, -1, { kind: 'start', seed: seed * 7919 });
   let guard = 0;
   while (!g.st.over) {
     if (++guard > 600) throw new Error('game did not finish');
@@ -284,6 +285,48 @@ export const cases = [
     eq(R.turnSeconds({}), 10, 'older rooms default to 10:');
   }],
 
+  ['board shapes: sizes, symmetry, and cells off the board are never playable', () => {
+    const sizes = Object.fromEntries(R.SHAPE_KEYS.map((k) => [k, R.shapeMask(k).filter(Boolean).length]));
+    eq(sizes, { square: 81, hexagon: 57, diamond: 57, trapezoid: 51, triangle: 41, cross: 45 });
+    for (const k of R.SHAPE_KEYS) {
+      const m = R.shapeMask(k);
+      for (let i = 0; i < R.CELLS; i++) eq(m[i], m[Math.floor(i / 9) * 9 + 8 - (i % 9)], `${k} mirror:`);
+    }
+    const s = R.newRound(0, undefined, 'cross');
+    eq([s.grid[at(0, 0)], s.grid[at(0, 4)], R.openCells(s).length], [R.VOID, R.EMPTY, 45]);
+    ok(R.validate(s, 0, { kind: 'piece', i: at(0, 0) }), 'no piece off the board');
+    ok(R.validate(s, 0, { kind: 'wall', i: at(0, 0) }), 'no wall off the board');
+    ok(R.validate(s, 0, { kind: 'zap', i: at(0, 0) }), 'nothing to remove off the board');
+    // Lines stop at the edge of the shape.
+    for (const c of [3, 4, 5]) s.grid[at(0, c)] = 0;
+    eq(R.countBoard(s.grid).scores, [3, 0, 0]);
+  }],
+
+  ['the shape is set before a round, kept across rounds, and survives events', () => {
+    let g = R.reduceGame(R.newGame(), -1, { kind: 'setShape', shape: 'hexagon' });
+    eq(R.openCells(g.st).length, 57, 'lobby preview:');
+    ok(R.validateGame(g, -1, { kind: 'setShape', shape: 'star' }), 'unknown shape');
+    g = R.reduceGame(g, -1, { kind: 'start', seed: 4 });
+    ok(R.validateGame(g, -1, { kind: 'setShape', shape: 'square' }), 'not mid-round');
+    ok(g.st.events.every((e) => e.at >= 13 && e.at <= 35), 'event window scales with the board');
+    g = R.reduceGame(g, -1, { kind: 'newRound', seed: 5 });
+    eq(R.openCells(g.st).length, 57);
+    const voids = (st) => st.grid.map((v, i) => (v === R.VOID ? i : -1)).filter((i) => i >= 0);
+    let st = R.newRound(0, 7, 'triangle');
+    st.grid[at(8, 0)] = 0; st.grid[at(8, 1)] = 1; st.grid[at(4, 4)] = 3;
+    const before = voids(st);
+    for (const kind of R.EVENT_KINDS) for (let k = 0; k < 6; k++) { st = { ...R.withEvent(st, kind), tick: st.tick + 1 }; eq(voids(st), before, `${kind}:`); }
+    if (st.meteor) { st = R.apply({ ...st, tick: st.meteor.at - 1, turn: 0 }, 0, { kind: 'skip' }); eq(voids(st), before, 'impact:'); }
+  }],
+
+  ['computer games finish on every board shape', () => {
+    for (const shape of R.SHAPE_KEYS) {
+      const g = playOut(21, ['hard', 'easy', 'hard'], shape);
+      eq(R.openCells(g.st).length, 0, `${shape}:`);
+      eq(R.replay(g.match.starter, g.log, g.st.seed, g.shape), g.st, `${shape} replay:`);
+    }
+  }],
+
   ['gainAt is the points a piece would add', () => {
     const s = board([[4, 3, 0], [4, 5, 0], [3, 4, 0], [5, 4, 0]]);
     eq(gainAt(s.grid, at(4, 4), 0), 6);
@@ -311,7 +354,7 @@ export const cases = [
     for (let seed = 1; seed <= 12; seed++) {
       const g = playOut(seed, mixes[seed % 3]);
       eq(R.openCells(g.st).length, 0, `seed ${seed}:`);
-      eq(R.replay(g.match.starter, g.log, g.st.seed), g.st, `seed ${seed} replay:`);
+      eq(R.replay(g.match.starter, g.log, g.st.seed, g.shape), g.st, `seed ${seed} replay:`);
       const { winner } = R.outcome(g.st);
       eq(g.match.wins.reduce((a, b) => a + b, 0) + g.match.ties, 1, `seed ${seed} result:`);
       if (winner >= 0) eq(g.match.wins[winner], 1);

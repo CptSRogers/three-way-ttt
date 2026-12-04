@@ -1,6 +1,6 @@
 // Rendering. Takes plain view models and handler callbacks; knows nothing about the network.
 
-import { N, CELLS, EMPTY, WALL, TURN_OPTIONS, turnSeconds, isFrozen, lapsLeft } from './rules.js';
+import { N, CELLS, EMPTY, WALL, VOID, SHAPE_KEYS, shapeMask, TURN_OPTIONS, turnSeconds, isFrozen, lapsLeft } from './rules.js';
 
 export const COLOR_KEYS = ['red', 'yellow', 'teal'];
 export const COLOR_NAMES = ['Red', 'Yellow', 'Teal'];
@@ -162,6 +162,26 @@ function seatCard(vm, s, on) {
   );
 }
 
+const SHAPE_NAMES = { square: 'Square', hexagon: 'Hexagon', diamond: 'Diamond', trapezoid: 'Trapezoid', triangle: 'Triangle', cross: 'Cross' };
+
+// The host picks the board shape in the lobby or between rounds. Everyone sees the preview.
+function shapeControl(vm, on) {
+  const g = vm.game;
+  const shape = SHAPE_KEYS.includes(g.shape) ? g.shape : 'square';
+  const mask = shapeMask(shape);
+  const preview = h('div', { class: 'shape-preview', 'aria-hidden': 'true' }, mask.map((cellOn) => h('i', { class: cellOn ? 'on' : '' })));
+  const cells = mask.filter(Boolean).length;
+  if (!vm.isHost) return h('div', { class: 'shape-row' }, preview, h('p', { class: 'hint' }, `Board: ${SHAPE_NAMES[shape].toLowerCase()}, ${cells} cells`));
+  const open = g.phase === 'lobby' || g.st.over;
+  const sel = h('select', {
+    id: 'board-shape', disabled: !open,
+    onchange: (e) => { const v = e.target.value; e.target.blur(); on.setShape(v); },
+  }, SHAPE_KEYS.map((k) => h('option', { value: k }, `${SHAPE_NAMES[k]} · ${shapeMask(k).filter(Boolean).length} cells`)));
+  sel.value = shape;
+  return h('div', { class: 'shape-row' }, preview,
+    h('label', { class: 'field', for: 'board-shape' }, open ? 'Board shape' : 'Board shape (change it between rounds)', sel));
+}
+
 const timerLabel = (n) => (n ? `${n} seconds` : 'No timer');
 
 // The host picks the turn timer in the lobby or between rounds.
@@ -197,6 +217,7 @@ export function renderLobby(vm, on) {
     shareBox(vm, on),
     !vm.connected && h('p', { class: 'error' }, 'Reconnecting…'),
     h('ul', { class: 'seats' }, [0, 1, 2].map((s) => seatCard(vm, s, on))),
+    shapeControl(vm, on),
     timerControl(vm, on),
     vm.isHost
       ? h('button', { class: 'btn primary', type: 'button', disabled: !full, onclick: on.start }, 'Start game')
@@ -383,11 +404,14 @@ export function renderGame(vm, on) {
     if (cell.dataset.key !== key) {
       cell.dataset.key = key;
       cell.replaceChildren();
-      if (v !== EMPTY) cell.append(mark(v));
+      cell.classList.toggle('void', v === VOID);
+      cell.disabled = v === VOID;
+      if (v === VOID) cell.setAttribute('aria-hidden', 'true'); else cell.removeAttribute('aria-hidden');
+      if (v !== EMPTY && v !== VOID) cell.append(mark(v));
       else if (frozen) cell.append(h('span', { class: 'ice' }, lapsLeft(st, i)));
       const was = G.prev ? G.prev[i] : v;
-      cell.classList.toggle('drop', v !== EMPTY && was !== v);
-      cell.classList.toggle('melt', v === EMPTY && was !== EMPTY);
+      cell.classList.toggle('drop', v !== EMPTY && v !== VOID && was !== v);
+      cell.classList.toggle('melt', v === EMPTY && was !== EMPTY && was !== VOID);
       const what = v === EMPTY ? (frozen ? `frozen for ${lapsLeft(st, i)} more laps` : 'empty') : v === WALL ? 'wall' : `${COLOR_NAMES[v]} ${MARK_NAMES[v]}`;
       cell.setAttribute('aria-label', `Row ${r}, column ${c}, ${what}`);
     }
@@ -397,7 +421,7 @@ export function renderGame(vm, on) {
     cell.classList.toggle('doomed', doomed);
     if (doomed) cell.dataset.count = Math.max(1, meteor.at - st.tick);
     else delete cell.dataset.count;
-    const target = seat >= 0 && (vm.mode === 'zap' ? v !== EMPTY : v === EMPTY && !frozen);
+    const target = seat >= 0 && (vm.mode === 'zap' ? v !== EMPTY && v !== VOID : v === EMPTY && !frozen);
     cell.classList.toggle('target', target);
   }
   G.prev = st.grid.slice();
@@ -441,6 +465,7 @@ export function renderGame(vm, on) {
   if (vm.isHost && !G.settingsBody.contains(document.activeElement)) {
     G.settingsBody.replaceChildren(
       h('ul', { class: 'seats compact' }, [0, 1, 2].map((s) => seatCard(vm, s, on))),
+      shapeControl(vm, on),
       timerControl(vm, on),
       h('div', { class: 'settings-buttons' },
         !st.over && h('button', { class: 'btn small', type: 'button', onclick: on.newRound }, 'Abandon round'),

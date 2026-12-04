@@ -185,7 +185,7 @@ button.chip { cursor: pointer; }
 .banner.over { background: var(--ink); color: var(--cream); font-size: 1.1rem; }
 
 .board-frame {
-  background: var(--cream);
+  background: var(--cobalt-deep);
   border-radius: 18px;
   padding: clamp(6px, 2vw, 12px);
   box-shadow: 0 8px 0 var(--cobalt-deep), 0 0 0 3px var(--ink);
@@ -199,7 +199,7 @@ button.chip { cursor: pointer; }
   min-width: 0;
   padding: 12%;
   margin: 0;
-  background: transparent;
+  background: var(--cream);
   border: 0;
   box-shadow: inset 0 0 0 1px var(--cream-line);
   border-radius: 0;
@@ -392,3 +392,16 @@ button.chip { cursor: pointer; }
 .event-card strong { font: 400 clamp(1.1rem, 5vw, 1.6rem)/1.1 var(--font-display); text-transform: uppercase; color: var(--yellow); }
 .event-card span { font-weight: 700; font-size: .92rem; }
 .event-card.low { top: auto; bottom: 10px; }
+
+/* ---- Board shapes ---- */
+.cell.void { background: transparent; box-shadow: none; visibility: hidden; }
+.shape-row { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; }
+.shape-row .hint { margin: 0; }
+.shape-preview {
+  display: grid; grid-template-columns: repeat(9, 7px); gap: 1px;
+  padding: 6px; border-radius: 8px;
+  background: var(--cobalt-deep);
+}
+.settings .shape-preview { background: var(--cobalt); }
+.shape-preview i { width: 7px; height: 7px; border-radius: 1px; }
+.shape-preview i.on { background: var(--cream); }

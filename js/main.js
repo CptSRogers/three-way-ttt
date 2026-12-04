@@ -118,6 +118,7 @@ const handlers = {
     if (room.seats.every(Boolean)) act(-1, { kind: 'start', seed: newSeed() });
   },
   share,
+  setShape(shape) { if (isHost()) act(-1, { kind: 'setShape', shape }); },
   setTimer(seconds) { if (isHost()) act(-1, { kind: 'setTimer', seconds }); },
   claim(s) {
     if (room.seats[s] || mySeats().length) return;

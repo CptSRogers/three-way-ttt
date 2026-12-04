@@ -22,6 +22,10 @@ seat (on the same browser).
   piece longer adds 1, with no cap: four in a row is 4, five is 5, and so on.
 - You have 10 seconds a turn. Run out and your turn is skipped. The host can
   change the timer (5 to 60 seconds, or off) in the lobby and between rounds.
+- **Board shape:** the host can cut the 9×9 board into a hexagon, diamond,
+  trapezoid, triangle or cross in the lobby or between rounds. Lines stop at the
+  edge of the shape. Smaller boards mean shorter rounds, and the event window
+  shrinks to match.
 - **Board events:** 2 to 4 times a round, somewhere between turns 18 and 50,
   the board does something by itself. It happens between turns, so nobody loses one.
 

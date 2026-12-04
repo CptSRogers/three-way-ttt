@@ -5,6 +5,23 @@ export const CELLS = N * N;
 export const PLAYERS = 3;
 export const EMPTY = -1;
 export const WALL = 3;
+export const VOID = 4; // outside the board's shape: never playable, breaks lines
+
+// Board shapes are cut out of the 9x9 grid. Each test says whether (row, col) is on the board.
+const mid = (N - 1) / 2;
+export const SHAPES = {
+  square: () => true,
+  hexagon: (r, c) => Math.abs(c - mid) <= mid - Math.ceil(Math.abs(r - mid) / 2),
+  diamond: (r, c) => Math.abs(r - mid) + Math.abs(c - mid) <= mid + 1,
+  trapezoid: (r, c) => Math.abs(c - mid) <= mid - Math.ceil((N - 1 - r) / 3),
+  triangle: (r, c) => Math.abs(c - mid) <= Math.floor(r / 2),
+  cross: (r, c) => Math.abs(r - mid) <= 1 || Math.abs(c - mid) <= 1,
+};
+export const SHAPE_KEYS = Object.keys(SHAPES);
+export function shapeMask(shape) {
+  const on = SHAPES[shape] || SHAPES.square;
+  return Array.from({ length: N * N }, (_, i) => !!on(Math.floor(i / N), i % N));
+}
 export const FREEZE = 6; // ticks: 2 laps of 3 turns
 export const WALLS_PER_ROUND = 2;
 export const ZAPS_PER_ROUND = 1;
@@ -29,9 +46,10 @@ for (let r = 0; r < N; r++) {
 }
 
 // Pass a seed to get board events; without one the round has none.
-export function newRound(starter = 0, seed) {
+export function newRound(starter = 0, seed, shape = 'square') {
+  const mask = shapeMask(shape);
   const s = {
-    grid: Array(CELLS).fill(EMPTY),
+    grid: mask.map((on) => (on ? EMPTY : VOID)),
     frozen: Array(CELLS).fill(0), // frozenUntil tick per cell
     turn: starter,
     tick: 0,
@@ -46,7 +64,7 @@ export function newRound(starter = 0, seed) {
   };
   if (seed != null) {
     s.seed = seed;
-    s.events = scheduleEvents(seed);
+    s.events = scheduleEvents(seed, mask.filter(Boolean).length);
   }
   return s;
 }
@@ -125,7 +143,7 @@ export function validate(s, seat, a) {
       if (!cellOk) return 'Pick a cell.';
       if (s.zaps[seat] <= 0) return 'You have already used your remove this round.';
       if (s.wallsThisTurn > 0) return 'You placed a wall this turn. Place another wall or end your turn.';
-      if (s.grid[i] === EMPTY) return 'Pick a piece or wall to remove.';
+      if (s.grid[i] === EMPTY || s.grid[i] === VOID) return 'Pick a piece or wall to remove.';
       return null;
     default:
       return 'Unknown action.';
@@ -152,13 +170,15 @@ function rng(seed) {
   };
 }
 
-// 2 to 4 events, each on its own turn between 18 and 50.
-export function scheduleEvents(seed) {
+// 2 to 4 events, each on its own turn between 18 and 50. Smaller boards have
+// shorter rounds, so the window shrinks in proportion to the number of cells.
+export function scheduleEvents(seed, cells = CELLS) {
   const r = rng(seed);
   const count = 2 + Math.floor(r() * 3);
-  const span = EVENT_LAST_TURN - EVENT_FIRST_TURN + 1;
+  const first = Math.round((EVENT_FIRST_TURN * cells) / CELLS), last = Math.round((EVENT_LAST_TURN * cells) / CELLS);
+  const span = last - first + 1;
   const ticks = new Set();
-  while (ticks.size < count) ticks.add(EVENT_FIRST_TURN + Math.floor(r() * span));
+  while (ticks.size < count) ticks.add(first + Math.floor(r() * span));
   return [...ticks].sort((a, b) => a - b).map((at) => ({ at, kind: EVENT_KINDS[Math.floor(r() * EVENT_KINDS.length)] }));
 }
 
@@ -179,7 +199,7 @@ const EVENTS = {
     const i = pieces.length ? pick(pieces, r) : Math.floor(r() * CELLS);
     const corner = (x) => Math.min(N - 2, Math.max(0, x - (r() < 0.5 ? 1 : 0)));
     const r0 = corner(Math.floor(i / N)), c0 = corner(i % N);
-    const cells = [r0 * N + c0, r0 * N + c0 + 1, (r0 + 1) * N + c0, (r0 + 1) * N + c0 + 1];
+    const cells = [r0 * N + c0, r0 * N + c0 + 1, (r0 + 1) * N + c0, (r0 + 1) * N + c0 + 1].filter((j) => s.grid[j] !== VOID);
     s.meteor = { cells, at: s.tick + PLAYERS };
     return cells;
   },
@@ -206,11 +226,12 @@ const EVENTS = {
   quake(s, r) {
     for (let attempt = 0; attempt < 12; attempt++) {
       const across = r() < 0.5, k = Math.floor(r() * N), dir = r() < 0.5 ? 1 : -1;
-      const line = Array.from({ length: N }, (_, j) => (across ? k * N + j : j * N + k));
-      if (!line.some((i) => s.grid[i] !== EMPTY)) continue;
+      // Only cells on the board move, so the shape stays put.
+      const line = Array.from({ length: N }, (_, j) => (across ? k * N + j : j * N + k)).filter((i) => s.grid[i] !== VOID);
+      if (line.length < 2 || !line.some((i) => s.grid[i] !== EMPTY)) continue;
       const g = line.map((i) => s.grid[i]), f = line.map((i) => s.frozen[i]);
       line.forEach((cell, j) => {
-        const from = (j - dir + N) % N;
+        const from = (j - dir + line.length) % line.length;
         s.grid[cell] = g[from];
         s.frozen[cell] = f[from];
       });
@@ -319,8 +340,8 @@ export function apply(s, seat, a) {
   return n;
 }
 
-export function replay(starter, log, seed) {
-  let s = newRound(starter, seed);
+export function replay(starter, log, seed, shape) {
+  let s = newRound(starter, seed, shape);
   for (const a of log) s = apply(s, a.seat, a);
   return s;
 }
@@ -329,7 +350,7 @@ export function replay(starter, log, seed) {
 
 export const newMatch = () => ({ wins: Array(PLAYERS).fill(0), ties: 0, starter: 0, round: 1 });
 
-export const newGame = () => ({ seq: 0, phase: 'lobby', turnSeconds: TURN_SECONDS, match: newMatch(), st: newRound(0), log: [] });
+export const newGame = () => ({ seq: 0, phase: 'lobby', turnSeconds: TURN_SECONDS, shape: 'square', match: newMatch(), st: newRound(0), log: [] });
 
 function record(match, st, sign) {
   const { winner } = outcome(st);
@@ -343,6 +364,10 @@ const undoable = (e, seat) => e.seat === seat && e.kind !== 'skip';
 
 export function validateGame(g, seat, a) {
   if (a.kind === 'start') return g.phase === 'lobby' ? null : 'The game has already started.';
+  if (a.kind === 'setShape') {
+    if (!SHAPE_KEYS.includes(a.shape)) return 'Pick one of the listed shapes.';
+    return g.phase === 'lobby' || g.st.over ? null : 'The board shape can only be changed between rounds.';
+  }
   if (a.kind === 'setTimer') {
     if (!TURN_OPTIONS.includes(a.seconds)) return 'Pick one of the listed times.';
     return g.phase === 'lobby' || g.st.over ? null : 'The turn timer can only be changed between rounds.';
@@ -362,21 +387,24 @@ export function reduceGame(g, seat, a) {
   switch (a.kind) {
     case 'setTimer':
       return { ...g, turnSeconds: a.seconds };
+    case 'setShape':
+      // In the lobby the empty board updates straight away as a preview.
+      return g.phase === 'lobby' ? { ...g, shape: a.shape, st: newRound(match.starter, undefined, a.shape) } : { ...g, shape: a.shape };
     case 'start':
-      return { ...g, phase: 'playing', match, st: newRound(match.starter, a.seed), log: [] };
+      return { ...g, phase: 'playing', match, st: newRound(match.starter, a.seed, g.shape), log: [] };
     case 'newRound':
       // Mid-round this abandons the round; the starter still rotates.
       match.starter = (match.starter + 1) % PLAYERS;
       match.round++;
-      return { ...g, match, st: newRound(match.starter, a.seed), log: [] };
+      return { ...g, match, st: newRound(match.starter, a.seed, g.shape), log: [] };
     case 'resetMatch':
-      return { ...g, match: newMatch(), st: newRound(0, a.seed), log: [] };
+      return { ...g, match: newMatch(), st: newRound(0, a.seed, g.shape), log: [] };
     case 'undo': {
       // Pops back to, and including, this seat's most recent action.
       const log = g.log.slice();
       while (log.length && !undoable(log.pop(), seat));
       if (g.st.over) record(match, g.st, -1);
-      return { ...g, match, st: replay(match.starter, log, g.st.seed), log };
+      return { ...g, match, st: replay(match.starter, log, g.st.seed, g.shape), log };
     }
     default: {
       const st = apply(g.st, seat, a);
