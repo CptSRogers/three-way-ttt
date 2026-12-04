@@ -250,13 +250,16 @@ export function setTimer(left, total, colorKey) {
   G.timer.lastChild.textContent = secs;
 }
 
-// The moment a turn arrives: flash over the board, chime, buzz.
+// The moment a turn arrives: screen flash, banner pop, chime, buzz.
 let audio = null;
 export function announceTurn() {
   if (G) {
+    // Tint the whole screen for a moment and pop the banner; the board stays clear.
     G.flash.classList.remove('go');
-    void G.flash.offsetWidth; // restart the animation
+    G.banner.classList.remove('pop');
+    void G.flash.offsetWidth; // restart the animations
     G.flash.classList.add('go');
+    G.banner.classList.add('pop');
   }
   try { navigator.vibrate && navigator.vibrate([60, 50, 60]); } catch {}
   try {
@@ -294,7 +297,7 @@ function buildGame(on) {
 
   G = {
     cells, strikes, prev: null,
-    flash: h('div', { class: 'turn-flash', 'aria-hidden': 'true' }, 'Your turn'),
+    flash: h('div', { class: 'screen-flash', 'aria-hidden': 'true' }),
     event: h('div', { class: 'event-card', role: 'status' }, h('strong'), h('span')),
     head: h('header', { class: 'top' }),
     rack: h('ul', { class: 'rack' }),
@@ -309,7 +312,8 @@ function buildGame(on) {
   G.root = h('div', { class: 'game' },
     G.head,
     h('div', { class: 'side' }, G.rack, G.actions, G.settings, G.foot),
-    h('div', { class: 'main' }, G.banner, G.timer, h('div', { class: 'board-frame' }, h('div', { class: 'board-inner' }, board, strikes, G.flash, G.event))),
+    h('div', { class: 'main' }, G.banner, G.timer, h('div', { class: 'board-frame' }, h('div', { class: 'board-inner' }, board, strikes, G.event))),
+    G.flash,
   );
 }
 
