@@ -75,7 +75,7 @@ export function aiAction(st, seat, level, rnd = Math.random) {
     return { kind: 'endTurn' };
   }
 
-  const { scores } = countBoard(st.grid);
+  const { scores } = countBoard(st.grid, st.bonus);
   const leader = leaderAmong(scores, seat);
 
   if (level === 'easy') {
@@ -109,7 +109,7 @@ export function aiAction(st, seat, level, rnd = Math.random) {
       if (r < 0 || r >= PLAYERS || r === seat) continue;
       const without = st.grid.slice();
       without[i] = EMPTY;
-      const lost = scores[r] - countBoard(without).scores[r];
+      const lost = scores[r] - countBoard(without, st.bonus).scores[r];
       if (lost < 5) continue;
       const v = 10 * lost * (r === leader ? 1.3 : 1);
       if (v > zv) { zv = v; zi = i; }

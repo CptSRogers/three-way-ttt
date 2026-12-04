@@ -87,7 +87,7 @@ export function renderLanding({ name, error }, on) {
   });
   mount('landing', h('div', { class: 'panel landing' },
     title(),
-    h('p', { class: 'lede' }, 'Three players, one 9×9 board. Three in a row scores 3, and every piece longer adds 1. Walls block, removes freeze. You get 10 seconds a turn.'),
+    h('p', { class: 'lede' }, 'Three players, one 9×9 board. Three in a row scores 3, and every piece longer adds 1. Walls block, removes freeze, and the board throws in a few surprises. You get 10 seconds a turn.'),
     error && h('p', { class: 'error', role: 'alert' }, error),
     h('label', { class: 'field', for: 'name' }, 'Your name', nameInput),
     h('button', { class: 'btn primary', type: 'button', onclick: () => on.create(nameInput.value) }, 'Create room'),
@@ -189,6 +189,38 @@ export function renderLobby(vm, on) {
 
 // ---- Game ---------------------------------------------------------------------
 
+const EVENT_TEXT = {
+  meteor: ['Meteor incoming', 'Everything in the marked 2×2 area is destroyed in 3 turns.'],
+  impact: ['Meteor strike', 'The marked area was wiped out.'],
+  frost: ['Frost', 'A patch of the board froze for two laps.'],
+  rubble: ['Rubble', 'A wall dropped onto the board.'],
+  quake: ['Quake', 'A whole line slid one step.'],
+  swap: ['Swap', 'Two pieces traded places.'],
+  thaw: ['Thaw', 'The ice melted and a wall crumbled.'],
+  bonus: ['Bonus cell', 'A line through it scores 2 extra.'],
+  turncoat: ['Turncoat', 'A piece changed sides.'],
+};
+
+// Shows what the board just did and pulses the cells it touched.
+let eventTimer = 0;
+export function announceEvent(ev) {
+  if (!G || !EVENT_TEXT[ev.kind]) return;
+  const [name, what] = EVENT_TEXT[ev.kind];
+  G.event.firstChild.textContent = name;
+  G.event.lastChild.textContent = what;
+  // Keep the card off the cells it is talking about.
+  G.event.classList.toggle('low', (ev.cells || []).some((i) => i < 3 * N));
+  G.event.classList.add('show');
+  for (const cell of G.cells) cell.classList.remove('hit');
+  void G.root.offsetWidth;
+  for (const i of ev.cells || []) if (G.cells[i]) G.cells[i].classList.add('hit');
+  clearTimeout(eventTimer);
+  eventTimer = setTimeout(() => {
+    G.event.classList.remove('show');
+    for (const cell of G.cells) cell.classList.remove('hit');
+  }, 4200);
+}
+
 // Turn countdown. `left` is seconds remaining, or null to hide it.
 export function setTimer(left, total, colorKey) {
   if (!G) return;
@@ -245,6 +277,7 @@ function buildGame(on) {
   G = {
     cells, strikes, prev: null,
     flash: h('div', { class: 'turn-flash', 'aria-hidden': 'true' }, 'Your turn'),
+    event: h('div', { class: 'event-card', role: 'status' }, h('strong'), h('span')),
     head: h('header', { class: 'top' }),
     rack: h('ul', { class: 'rack' }),
     banner: h('p', { class: 'banner', role: 'status', 'aria-live': 'polite' }),
@@ -258,7 +291,7 @@ function buildGame(on) {
   G.root = h('div', { class: 'game' },
     G.head,
     h('div', { class: 'side' }, G.rack, G.actions, G.settings, G.foot),
-    h('div', { class: 'main' }, G.banner, G.timer, h('div', { class: 'board-frame' }, h('div', { class: 'board-inner' }, board, strikes, G.flash))),
+    h('div', { class: 'main' }, G.banner, G.timer, h('div', { class: 'board-frame' }, h('div', { class: 'board-inner' }, board, strikes, G.flash, G.event))),
   );
 }
 
@@ -318,6 +351,7 @@ export function renderGame(vm, on) {
   G.banner.textContent = vm.banner;
 
   // Board
+  const bonus = st.bonus || [], meteor = st.meteor;
   for (let i = 0; i < CELLS; i++) {
     const cell = G.cells[i];
     const v = st.grid[i];
@@ -336,6 +370,11 @@ export function renderGame(vm, on) {
       cell.setAttribute('aria-label', `Row ${r}, column ${c}, ${what}`);
     }
     cell.classList.toggle('frozen', frozen);
+    cell.classList.toggle('bonus', bonus.includes(i));
+    const doomed = !!meteor && Array.isArray(meteor.cells) && meteor.cells.includes(i);
+    cell.classList.toggle('doomed', doomed);
+    if (doomed) cell.dataset.count = Math.max(1, meteor.at - st.tick);
+    else delete cell.dataset.count;
     const target = seat >= 0 && (vm.mode === 'zap' ? v !== EMPTY : v === EMPTY && !frozen);
     cell.classList.toggle('target', target);
   }

@@ -21,6 +21,19 @@ seat (on the same browser).
 - A line of three of your pieces (across, down or diagonal) scores 3. Each
   piece longer adds 1, with no cap: four in a row is 4, five is 5, and so on.
 - You have 10 seconds a turn. Run out and your turn is skipped.
+- **Board events:** 2 to 4 times a round, somewhere between turns 18 and 50,
+  the board does something by itself. It happens between turns, so nobody loses one.
+
+  | Event | What happens |
+  |---|---|
+  | Meteor | Marks a 2×2 area; everything in it 3 turns later is destroyed |
+  | Frost | A 2×2 patch of empty cells freezes for two laps |
+  | Rubble | A wall drops on an open cell |
+  | Quake | One row or column slides a step, wrapping around the edge |
+  | Swap | Two pieces of different players trade places |
+  | Thaw | All ice melts and one wall crumbles |
+  | Bonus cell | Marks a cell; a line through it scores 2 extra this round |
+  | Turncoat | One piece changes to another player's colour |
 - On your turn do one thing:
   - **Piece**: place a piece on an open cell.
   - **Wall** (2 per round): block a cell. After the first wall you may place the

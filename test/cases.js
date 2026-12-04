@@ -31,7 +31,7 @@ function rng(seed) {
 
 function playOut(seed, levels) {
   const rnd = rng(seed);
-  let g = R.reduceGame(R.newGame(), -1, { kind: 'start' });
+  let g = R.reduceGame(R.newGame(), -1, { kind: 'start', seed: seed * 7919 });
   let guard = 0;
   while (!g.st.over) {
     if (++guard > 600) throw new Error('game did not finish');
@@ -190,6 +190,84 @@ export const cases = [
     eq(R.replay(g.match.starter, g.log), g.st);
   }],
 
+  ['a round gets 2 to 4 board events between turns 18 and 50; none without a seed', () => {
+    eq(R.newRound(0).events, []);
+    const kinds = new Set();
+    for (let seed = 1; seed <= 400; seed++) {
+      const ev = R.scheduleEvents(seed);
+      ok(ev.length >= 2 && ev.length <= 4, `seed ${seed}: ${ev.length} events`);
+      ok(ev.every((e) => e.at >= 18 && e.at <= 50), `seed ${seed}: turn out of range`);
+      ok(new Set(ev.map((e) => e.at)).size === ev.length, `seed ${seed}: two events on one turn`);
+      ev.forEach((e) => kinds.add(e.kind));
+      eq(R.scheduleEvents(seed), ev);
+    }
+    eq(kinds.size, R.EVENT_KINDS.length, 'every event kind turns up:');
+  }],
+
+  ['an event fires between turns and nobody loses a turn', () => {
+    let g = R.reduceGame(R.newGame(), -1, { kind: 'start', seed: 5 });
+    const first = g.st.events[0];
+    let i = 0;
+    while (g.st.tick < first.at) { g = R.reduceGame(g, g.st.turn, { kind: 'piece', i: R.openCells(g.st)[0] }); i++; }
+    eq([g.st.tick, g.st.turn], [first.at, first.at % 3]);
+    ok(g.st.last && g.st.last.tick === first.at, 'the event should have fired');
+  }],
+
+  ['meteor marks a 2x2 area around a piece and wipes it out one lap later', () => {
+    for (const [r, c] of [[4, 4], [0, 0], [8, 8], [0, 8]]) {
+      let s = R.withEvent(board([[r, c, 1]], { seed: 3 + r }), 'meteor');
+      const area = s.meteor.cells;
+      eq([area.length, s.meteor.at], [4, 3]);
+      ok(area.includes(at(r, c)), 'the area should cover the piece');
+      eq([area[1] - area[0], area[2] - area[0], area[3] - area[0]], [1, 9, 10], 'a 2x2 block inside the board:');
+      ok(area[0] % 9 < 8 && area[0] < 72, 'block must not wrap an edge');
+      // A wall and a late piece inside the area go too.
+      const [wallAt, lateAt] = area.filter((i) => i !== at(r, c));
+      s.grid[wallAt] = R.WALL;
+      const outside = R.openCells(s).filter((i) => !area.includes(i));
+      s = R.apply(s, s.turn, { kind: 'piece', i: outside[0] });
+      s = R.apply(s, s.turn, { kind: 'piece', i: lateAt });
+      eq(s.grid[at(r, c)], 1, 'not yet:');
+      s = R.apply(s, s.turn, { kind: 'piece', i: outside[1] });
+      eq([area.map((i) => s.grid[i]), s.meteor, s.last.kind], [[-1, -1, -1, -1], null, 'impact']);
+    }
+  }],
+
+  ['bonus cell adds 2 to a line through it', () => {
+    const s = R.withEvent(board([[0, 0, 0], [0, 1, 0]], { seed: 9 }), 'bonus');
+    eq(s.bonus.length, 1);
+    const g = board([[0, 0, 0], [0, 1, 0], [0, 2, 0], [5, 5, 1], [5, 6, 1], [5, 7, 1]]);
+    eq(R.countBoard(g.grid, [at(0, 2)]).scores, [5, 3, 0]);
+    eq(R.countBoard(g.grid, [at(8, 8)]).scores, [3, 3, 0]);
+  }],
+
+  ['rubble, frost, thaw, swap, turncoat and quake do what they say', () => {
+    const base = board([[4, 4, 0], [4, 5, 1], [2, 2, 3]], { seed: 11 });
+    const count = (s, v) => s.grid.filter((x) => x === v).length;
+
+    const rubble = R.withEvent(base, 'rubble');
+    eq(count(rubble, R.WALL), 2);
+
+    const frost = R.withEvent(base, 'frost');
+    ok(frost.last.cells.length >= 2 && frost.last.cells.every((i) => R.isFrozen(frost, i)), 'frost should freeze its cells');
+
+    const thaw = R.withEvent(frost, 'thaw');
+    eq([count(thaw, R.WALL), thaw.grid.some((_, i) => R.isFrozen(thaw, i))], [0, false]);
+
+    const swap = R.withEvent(base, 'swap');
+    eq([swap.grid[at(4, 4)], swap.grid[at(4, 5)]], [1, 0]);
+
+    const turn = R.withEvent(base, 'turncoat');
+    eq(count(turn, 0) + count(turn, 1) + count(turn, 2), 2);
+    ok(turn.grid[turn.last.cells[0]] !== base.grid[turn.last.cells[0]], 'the piece should change owner');
+
+    const quake = R.withEvent(base, 'quake');
+    eq([count(quake, 0), count(quake, 1), count(quake, R.WALL)], [1, 1, 1]);
+    ok(quake.grid.join() !== base.grid.join(), 'the board should move');
+    // Events never touch the original state.
+    eq(base.grid, board([[4, 4, 0], [4, 5, 1], [2, 2, 3]]).grid);
+  }],
+
   ['gainAt is the points a piece would add', () => {
     const s = board([[4, 3, 0], [4, 5, 0], [3, 4, 0], [5, 4, 0]]);
     eq(gainAt(s.grid, at(4, 4), 0), 6);
@@ -217,7 +295,7 @@ export const cases = [
     for (let seed = 1; seed <= 12; seed++) {
       const g = playOut(seed, mixes[seed % 3]);
       eq(R.openCells(g.st).length, 0, `seed ${seed}:`);
-      eq(R.replay(g.match.starter, g.log), g.st, `seed ${seed} replay:`);
+      eq(R.replay(g.match.starter, g.log, g.st.seed), g.st, `seed ${seed} replay:`);
       const { winner } = R.outcome(g.st);
       eq(g.match.wins.reduce((a, b) => a + b, 0) + g.match.ties, 1, `seed ${seed} result:`);
       if (winner >= 0) eq(g.match.wins[winner], 1);

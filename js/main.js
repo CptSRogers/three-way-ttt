@@ -26,6 +26,8 @@ let hostSeen = Date.now();
 let wasMyTurn = false;
 let deadline = 0; // when the current turn runs out, by this device's clock
 let skipSent = -1;
+let eventKey = null; // last board event announced on this device
+const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 // ---- Derived facts ----------------------------------------------------------------
 
@@ -107,13 +109,13 @@ const handlers = {
   undo() { const s = undoSeat(); if (s >= 0) act(s, { kind: 'undo' }); },
   newRound() {
     if (!room.game.st.over && !confirm('Abandon this round? Nobody scores it, and the next player starts.')) return;
-    act(-1, { kind: 'newRound' });
+    act(-1, { kind: 'newRound', seed: newSeed() });
   },
   resetMatch() {
-    if (confirm('Reset the match? Wins and ties go back to zero.')) act(-1, { kind: 'resetMatch' });
+    if (confirm('Reset the match? Wins and ties go back to zero.')) act(-1, { kind: 'resetMatch', seed: newSeed() });
   },
   start() {
-    if (room.seats.every(Boolean)) act(-1, { kind: 'start' });
+    if (room.seats.every(Boolean)) act(-1, { kind: 'start', seed: newSeed() });
   },
   share,
   claim(s) {
@@ -229,7 +231,7 @@ function render() {
     return;
   }
   const seat = activeSeat();
-  const { scores, lines } = R.countBoard(g.st.grid);
+  const { scores, lines } = R.countBoard(g.st.grid, g.st.bonus);
   const b = bannerFor(g, seat);
   UI.renderGame({
     ...base, scores, lines,
@@ -265,6 +267,11 @@ function onChange() {
   const key = `${g.match.round}:${g.st.tick}:${g.phase}`;
   if (key !== turnKey) { turnKey = key; mode = 'piece'; deadline = Date.now() + R.TURN_SECONDS * 1000; }
   render();
+  // Announce a board event once, but not one that was already there on arrival.
+  const last = g.st.last;
+  const ek = last ? `${g.match.round}:${last.tick}:${last.kind}` : '';
+  if (ek && ek !== eventKey && eventKey !== null) UI.announceEvent(last);
+  eventKey = ek;
   tickTimer();
   // Make the arrival of a turn hard to miss when playing online.
   const mine = !isLocal && activeSeat() >= 0;

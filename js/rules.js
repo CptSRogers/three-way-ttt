@@ -26,8 +26,9 @@ for (let r = 0; r < N; r++) {
   }
 }
 
-export function newRound(starter = 0) {
-  return {
+// Pass a seed to get board events; without one the round has none.
+export function newRound(starter = 0, seed) {
+  const s = {
     grid: Array(CELLS).fill(EMPTY),
     frozen: Array(CELLS).fill(0), // frozenUntil tick per cell
     turn: starter,
@@ -36,7 +37,16 @@ export function newRound(starter = 0) {
     zaps: Array(PLAYERS).fill(ZAPS_PER_ROUND),
     wallsThisTurn: 0,
     over: false,
+    events: [], // scheduled board events: { at: tick, kind }
+    meteor: null, // { cells, at } while a meteor is on its way
+    bonus: [], // cells where a line scores extra
+    last: null, // the most recent event, for the UI: { kind, tick, cells }
   };
+  if (seed != null) {
+    s.seed = seed;
+    s.events = scheduleEvents(seed);
+  }
+  return s;
 }
 
 export const isFrozen = (s, i) => s.grid[i] === EMPTY && s.frozen[i] > s.tick;
@@ -51,7 +61,8 @@ export function openCells(s) {
 
 // Score is always recomputed from the whole board. A line of 3 or more of one
 // player's pieces is worth its length: 3 in a row = 3, 4 = 4, and so on.
-export function countBoard(grid) {
+// A line through a bonus cell scores BONUS_POINTS extra.
+export function countBoard(grid, bonus = []) {
   const scores = Array(PLAYERS).fill(0);
   const lines = [];
   const inside = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
@@ -62,9 +73,13 @@ export function countBoard(grid) {
       for (const [dr, dc] of DIRS) {
         if (inside(r - dr, c - dc) && grid[(r - dr) * N + c - dc] === v) continue; // not the start of a line
         let len = 1, er = r, ec = c;
-        while (inside(er + dr, ec + dc) && grid[(er + dr) * N + ec + dc] === v) { er += dr; ec += dc; len++; }
+        let extra = bonus.includes(r * N + c) ? BONUS_POINTS : 0;
+        while (inside(er + dr, ec + dc) && grid[(er + dr) * N + ec + dc] === v) {
+          er += dr; ec += dc; len++;
+          if (bonus.includes(er * N + ec)) extra += BONUS_POINTS;
+        }
         if (len >= 3) {
-          scores[v] += len;
+          scores[v] += len + extra;
           lines.push({ p: v, a: r * N + c, c: er * N + ec, len });
         }
       }
@@ -74,7 +89,7 @@ export function countBoard(grid) {
 }
 
 export function outcome(s) {
-  const { scores } = countBoard(s.grid);
+  const { scores } = countBoard(s.grid, s.bonus);
   const top = Math.max(...scores);
   const leaders = scores.map((v, p) => (v === top ? p : -1)).filter((p) => p >= 0);
   return { scores, top, winner: leaders.length === 1 ? leaders[0] : -1 };
@@ -115,10 +130,160 @@ export function validate(s, seat, a) {
   }
 }
 
+// ---- Board events ---------------------------------------------------------------
+// The board disrupts the game by itself a few times a round. Events fire between
+// turns, so they never cost anyone a turn. Everything is derived from the round's
+// seed, so every device computes the same events and a replay reproduces them.
+
+export const EVENT_KINDS = ['meteor', 'frost', 'rubble', 'quake', 'swap', 'thaw', 'bonus', 'turncoat'];
+export const EVENT_FIRST_TURN = 18;
+export const EVENT_LAST_TURN = 50;
+export const BONUS_POINTS = 2;
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 2 to 4 events, each on its own turn between 18 and 50.
+export function scheduleEvents(seed) {
+  const r = rng(seed);
+  const count = 2 + Math.floor(r() * 3);
+  const span = EVENT_LAST_TURN - EVENT_FIRST_TURN + 1;
+  const ticks = new Set();
+  while (ticks.size < count) ticks.add(EVENT_FIRST_TURN + Math.floor(r() * span));
+  return [...ticks].sort((a, b) => a - b).map((at) => ({ at, kind: EVENT_KINDS[Math.floor(r() * EVENT_KINDS.length)] }));
+}
+
+const pick = (arr, r) => arr[Math.floor(r() * arr.length)];
+const isPiece = (v) => v >= 0 && v < PLAYERS;
+function cellsWhere(s, test) {
+  const out = [];
+  for (let i = 0; i < CELLS; i++) if (test(s.grid[i], i)) out.push(i);
+  return out;
+}
+
+// Each event mutates `s` and returns the cells it touched, or null if it had no target.
+const EVENTS = {
+  // Marks a 2x2 area around a piece; everything standing there one lap later is destroyed.
+  meteor(s, r) {
+    if (s.meteor) return EVENTS.rubble(s, r);
+    const pieces = cellsWhere(s, isPiece);
+    const i = pieces.length ? pick(pieces, r) : Math.floor(r() * CELLS);
+    const corner = (x) => Math.min(N - 2, Math.max(0, x - (r() < 0.5 ? 1 : 0)));
+    const r0 = corner(Math.floor(i / N)), c0 = corner(i % N);
+    const cells = [r0 * N + c0, r0 * N + c0 + 1, (r0 + 1) * N + c0, (r0 + 1) * N + c0 + 1];
+    s.meteor = { cells, at: s.tick + PLAYERS };
+    return cells;
+  },
+  // Freezes the empty cells of a 2x2 patch for two laps.
+  frost(s, r) {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const r0 = Math.floor(r() * (N - 1)), c0 = Math.floor(r() * (N - 1));
+      const cells = [r0 * N + c0, r0 * N + c0 + 1, (r0 + 1) * N + c0, (r0 + 1) * N + c0 + 1].filter((i) => s.grid[i] === EMPTY);
+      if (cells.length < 2) continue;
+      for (const i of cells) s.frozen[i] = s.tick + FREEZE;
+      return cells;
+    }
+    return null;
+  },
+  // Drops a wall on an open cell.
+  rubble(s, r) {
+    const open = openCells(s);
+    if (!open.length) return null;
+    const i = pick(open, r);
+    s.grid[i] = WALL;
+    return [i];
+  },
+  // Slides one row or column a step, wrapping around the edge.
+  quake(s, r) {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const across = r() < 0.5, k = Math.floor(r() * N), dir = r() < 0.5 ? 1 : -1;
+      const line = Array.from({ length: N }, (_, j) => (across ? k * N + j : j * N + k));
+      if (!line.some((i) => s.grid[i] !== EMPTY)) continue;
+      const g = line.map((i) => s.grid[i]), f = line.map((i) => s.frozen[i]);
+      line.forEach((cell, j) => {
+        const from = (j - dir + N) % N;
+        s.grid[cell] = g[from];
+        s.frozen[cell] = f[from];
+      });
+      return line;
+    }
+    return null;
+  },
+  // Two pieces of different players trade places.
+  swap(s, r) {
+    const pieces = cellsWhere(s, isPiece);
+    if (pieces.length < 2) return null;
+    const a = pick(pieces, r);
+    const others = pieces.filter((i) => s.grid[i] !== s.grid[a]);
+    if (!others.length) return null;
+    const b = pick(others, r);
+    [s.grid[a], s.grid[b]] = [s.grid[b], s.grid[a]];
+    return [a, b];
+  },
+  // Melts all ice and crumbles one wall.
+  thaw(s, r) {
+    const cells = cellsWhere(s, (v, i) => v === EMPTY && s.frozen[i] > s.tick);
+    for (const i of cells) s.frozen[i] = 0;
+    const walls = cellsWhere(s, (v) => v === WALL);
+    if (walls.length) {
+      const w = pick(walls, r);
+      s.grid[w] = EMPTY;
+      cells.push(w);
+    }
+    return cells.length ? cells : null;
+  },
+  // Marks an empty cell; a line through it scores extra for the rest of the round.
+  bonus(s, r) {
+    const empty = cellsWhere(s, (v, i) => v === EMPTY && !s.bonus.includes(i));
+    if (!empty.length) return null;
+    const i = pick(empty, r);
+    s.bonus = [...s.bonus, i];
+    return [i];
+  },
+  // One piece changes to another player's colour.
+  turncoat(s, r) {
+    const pieces = cellsWhere(s, isPiece);
+    if (!pieces.length) return null;
+    const i = pick(pieces, r);
+    s.grid[i] = (s.grid[i] + 1 + Math.floor(r() * (PLAYERS - 1))) % PLAYERS;
+    return [i];
+  },
+};
+
+function fire(s, kind) {
+  const cells = EVENTS[kind](s, rng(((s.seed || 0) ^ Math.imul(s.tick + 1, 2654435761)) >>> 0));
+  if (cells) s.last = { kind, tick: s.tick, cells };
+}
+
+function runEvents(s) {
+  if (s.meteor && s.tick >= s.meteor.at) {
+    const cells = s.meteor.cells;
+    for (const i of cells) s.grid[i] = EMPTY;
+    s.meteor = null;
+    s.last = { kind: 'impact', tick: s.tick, cells };
+  }
+  for (const ev of s.events || []) if (ev.at === s.tick) fire(s, ev.kind);
+}
+
+// For tests and tools: the state after one event of `kind` fires right now.
+export function withEvent(s, kind) {
+  const n = { ...s, grid: s.grid.slice(), frozen: s.frozen.slice(), bonus: (s.bonus || []).slice() };
+  fire(n, kind);
+  return n;
+}
+
 function pass(s) {
   s.tick++;
   s.turn = (s.turn + 1) % PLAYERS;
   s.wallsThisTurn = 0;
+  runEvents(s);
   if (openCells(s).length === 0) s.over = true;
 }
 
@@ -152,8 +317,8 @@ export function apply(s, seat, a) {
   return n;
 }
 
-export function replay(starter, log) {
-  let s = newRound(starter);
+export function replay(starter, log, seed) {
+  let s = newRound(starter, seed);
   for (const a of log) s = apply(s, a.seat, a);
   return s;
 }
@@ -190,20 +355,20 @@ export function reduceGame(g, seat, a) {
   const match = { ...g.match, wins: g.match.wins.slice() };
   switch (a.kind) {
     case 'start':
-      return { ...g, phase: 'playing', match, st: newRound(match.starter), log: [] };
+      return { ...g, phase: 'playing', match, st: newRound(match.starter, a.seed), log: [] };
     case 'newRound':
       // Mid-round this abandons the round; the starter still rotates.
       match.starter = (match.starter + 1) % PLAYERS;
       match.round++;
-      return { ...g, match, st: newRound(match.starter), log: [] };
+      return { ...g, match, st: newRound(match.starter, a.seed), log: [] };
     case 'resetMatch':
-      return { ...g, match: newMatch(), st: newRound(0), log: [] };
+      return { ...g, match: newMatch(), st: newRound(0, a.seed), log: [] };
     case 'undo': {
       // Pops back to, and including, this seat's most recent action.
       const log = g.log.slice();
       while (log.length && !undoable(log.pop(), seat));
       if (g.st.over) record(match, g.st, -1);
-      return { ...g, match, st: replay(match.starter, log), log };
+      return { ...g, match, st: replay(match.starter, log, g.st.seed), log };
     }
     default: {
       const st = apply(g.st, seat, a);
